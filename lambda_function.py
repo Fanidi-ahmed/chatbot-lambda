@@ -62,7 +62,7 @@ def lambda_handler(event, context):
             'Access-Control-Allow-Methods': 'POST, OPTIONS',
             'Access-Control-Allow-Headers': 'Content-Type'
         }
-        
+
         # Gérer les requêtes OPTIONS (CORS preflight)
         if event.get('httpMethod') == 'OPTIONS':
             return {
@@ -70,32 +70,32 @@ def lambda_handler(event, context):
                 'headers': headers,
                 'body': json.dumps({'message': 'OK'})
             }
-        
+
         # Parser le body
         body = json.loads(event.get('body', '{}'))
         user_message = body.get('message', '').strip()
         session_id = body.get('session_id', str(uuid.uuid4()))
-        
+
         if not user_message:
             return error_response(headers, 'Message vide', 400)
-        
+
         if len(user_message) > 2000:
             return error_response(headers, 'Message trop long (max 2000 caractères)', 400)
-        
+
         # Récupérer l'historique
         conversation_history = get_conversation_history(session_id)
-        
+
         # Vérifier la limite
         if len(conversation_history) >= MAX_CONVERSATION_LENGTH:
             return error_response(headers, 'Limite de messages atteinte. Nouvelle conversation?', 429)
-        
+
         # Construire les messages pour OpenAI
         messages = [
             {'role': 'system', 'content': SYSTEM_PROMPT},
             *conversation_history,
             {'role': 'user', 'content': user_message}
         ]
-        
+
         # Appeler OpenAI
         response = openai.ChatCompletion.create(
             model=MODEL,
@@ -104,13 +104,13 @@ def lambda_handler(event, context):
             max_tokens=MAX_TOKENS,
             top_p=0.9
         )
-        
+
         assistant_message = response.choices[0].message.content
-        
+
         # Sauvegarder dans DynamoDB
         timestamp = int(datetime.now().timestamp() * 1000)
         save_to_dynamodb(session_id, timestamp, user_message, assistant_message)
-        
+
         return {
             'statusCode': 200,
             'headers': headers,
@@ -121,7 +121,7 @@ def lambda_handler(event, context):
                 'tokens_used': response.usage.total_tokens
             })
         }
-        
+
     except Exception as e:
         print(f"Error: {str(e)}")
         return error_response(headers, f'Erreur serveur: {str(e)}', 500)
@@ -135,14 +135,14 @@ def get_conversation_history(session_id: str) -> List[Dict]:
             ScanIndexForward=True,  # Ordre chronologique
             Limit=MAX_CONVERSATION_LENGTH
         )
-        
+
         history = []
         for item in response.get('Items', []):
             if item.get('user_message'):
                 history.append({'role': 'user', 'content': item['user_message']})
             if item.get('assistant_message'):
                 history.append({'role': 'assistant', 'content': item['assistant_message']})
-        
+
         return history
     except Exception as e:
         print(f"Error fetching history: {str(e)}")
